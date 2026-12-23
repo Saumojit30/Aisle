@@ -15,40 +15,65 @@ except ImportError:
 
 
 class ContentFilter:
+    # Presidio's default spaCy model is en_core_web_lg (~400 MB), which is
+    # heavy for a small deployment image. The entities we scan for
+    # (email, phone, credit card, SSN, IP) are detected by Presidio's
+    # pattern recognizers, so the ~12 MB en_core_web_sm model — pinned as
+    # a direct wheel dependency in requirements.txt / pyproject.toml and
+    # baked into the Docker image — is enough. en_core_web_lg is still
+    # accepted if that's what's installed.
+    _SPACY_MODELS = ("en_core_web_sm", "en_core_web_lg")
+
     def __init__(self):
         self._presidio_analyzer = None
         self._presidio_anonymizer = None
-        if _PRESIDIO_AVAILABLE and self._spacy_model_available():
+        self.presidio_model: Optional[str] = None
+        model = self._installed_spacy_model() if _PRESIDIO_AVAILABLE else None
+        if model:
             try:
-                self._presidio_analyzer = AnalyzerEngine()
+                from presidio_analyzer.nlp_engine import NlpEngineProvider
+
+                nlp_engine = NlpEngineProvider(
+                    nlp_configuration={
+                        "nlp_engine_name": "spacy",
+                        "models": [{"lang_code": "en", "model_name": model}],
+                    }
+                ).create_engine()
+                self._presidio_analyzer = AnalyzerEngine(nlp_engine=nlp_engine)
                 self._presidio_anonymizer = AnonymizerEngine()
-                logger.info("Microsoft Presidio PII Engine initialized successfully.")
+                self.presidio_model = model
+                logger.info(
+                    "Microsoft Presidio PII Engine initialized (spaCy model: %s).",
+                    model,
+                )
             except (Exception, SystemExit) as e:
-                # Presidio tries to download its spaCy model on first use and
-                # raises SystemExit if that fails; fall back to regex instead
-                # of taking the whole process down.
+                # Never let Presidio init take the process down (its
+                # default path can raise SystemExit trying to download a
+                # model at runtime); fall back to the regex scanner.
                 self._presidio_analyzer = None
                 self._presidio_anonymizer = None
                 logger.warning("Presidio engine init warning: %s. Using regex fallback.", str(e))
 
-    @staticmethod
-    def _spacy_model_available() -> bool:
-        """Presidio needs the en_core_web_lg spaCy model; without it,
-        AnalyzerEngine() tries to download it at runtime (slow, and fatal
-        where downloads are blocked). Skip straight to the regex fallback
-        when the model is not installed."""
+    @classmethod
+    def _installed_spacy_model(cls) -> Optional[str]:
+        """Return the first installed spaCy model we can run Presidio on,
+        or None. Without an installed model, AnalyzerEngine() would try
+        to download one at runtime (slow, and fatal where downloads are
+        blocked), so we skip straight to the regex fallback."""
         try:
             import spacy
 
-            if spacy.util.is_package("en_core_web_lg"):
-                return True
+            for model in cls._SPACY_MODELS:
+                if spacy.util.is_package(model):
+                    return model
             logger.warning(
-                "spaCy model en_core_web_lg not installed; "
-                "Presidio disabled, using regex PII fallback."
+                "No spaCy model installed (looked for %s); "
+                "Presidio disabled, using regex PII fallback.",
+                ", ".join(cls._SPACY_MODELS),
             )
-            return False
+            return None
         except Exception:
-            return False
+            return None
 
     PII_PATTERNS = {
         "email": re.compile(r'\b[\w.+-]+@[\w.-]+\.\w+\b'),

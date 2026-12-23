@@ -58,7 +58,7 @@ Aisle's engineering focus is the guardrail layer around the agents: identity, ap
 * Gracefully delegates complex, ambiguous multi-step queries to **Gemini 3.8 Flash**, avoiding unnecessary LLM token latency and cost on routine calls.
 
 ### 2. 🛡️ Data Privacy, PII Scrubbing & Ownership
-* Every incoming prompt is sanitized through **Microsoft Presidio Analyzer & Anonymizer** before reaching any external LLM endpoint.
+* Every incoming prompt is sanitized through **Microsoft Presidio Analyzer & Anonymizer** before reaching any external LLM endpoint. Presidio runs on the small `en_core_web_sm` spaCy model (~12 MB, pinned as a wheel dependency and baked into the Docker image — no runtime model download); the entities scanned for are pattern-recognizer based, so the ~400 MB default model isn't needed. If no spaCy model is installed, a regex scanner is used as fallback and a warning is logged.
 * Entities including **Email addresses, US/International phone numbers, Credit Card numbers, Social Security Numbers (SSN), and IP addresses** are automatically detected and replaced with typed surrogate tokens (e.g., `[EMAIL_ADDRESS_REDACTED]`).
 * Integrated prompt-injection and jailbreak defense layers block known adversarial patterns.
 * Identity comes from the JWT only: tools act for the signed-in customer, other customers' orders/profiles return "not found", and admin endpoints require the admin role. Registration always creates a customer account.
