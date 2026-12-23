@@ -13,3 +13,6 @@ deployment_navigator.md
 AWS_MIGRATION.md
 *.db
 interviewPrep/
+
+# Graphify code graph (built locally, not committed)
+graphify-out/
