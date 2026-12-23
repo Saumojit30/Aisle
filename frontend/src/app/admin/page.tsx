@@ -2,7 +2,8 @@
 
 import { motion } from "framer-motion"
 import { useQuery } from "@tanstack/react-query"
-import { fetchAdminStats, fetchCustomers } from "@/lib/api"
+import { fetchAdminStats, fetchCustomers, ApiError } from "@/lib/api"
+import Link from "next/link"
 import { MetricCard } from "@/components/dashboard/metric-card"
 import { CustomerProfileCard } from "@/components/admin/customer-profile-card"
 import { ApprovalQueue } from "@/components/admin/approval-queue"
@@ -17,7 +18,7 @@ export default function AdminPage() {
     refetchInterval: 10_000,
   })
 
-  const { data: customers } = useQuery({
+  const { data: customers, error: customersError } = useQuery({
     queryKey: ["customers"],
     queryFn: fetchCustomers,
   })
@@ -62,6 +63,20 @@ export default function AdminPage() {
           icon={BrainCircuit}
         />
       </div>
+
+      {customersError instanceof ApiError &&
+        (customersError.status === 401 || customersError.status === 403) && (
+          <Card>
+            <CardContent className="py-6 text-center space-y-2">
+              <p className="text-sm text-muted-foreground">
+                Please log in as an admin to view customer profiles and approvals.
+              </p>
+              <Link href="/login" className="text-sm underline">
+                Go to login
+              </Link>
+            </CardContent>
+          </Card>
+        )}
 
       {/* Human Approval Queue (HITL) */}
       <ApprovalQueue />

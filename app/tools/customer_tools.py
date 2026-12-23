@@ -3,13 +3,15 @@ from langchain_core.tools import tool
 from sqlmodel import select
 from app.db.database import async_session_maker
 from app.db.models import CustomerProfile, User
+from app.tools.context import LOGIN_REQUIRED_MESSAGE, get_current_customer_id
 from app.tools.utils import run_async_sync
 
 
 async def _get_customer_profile_db(customer_id: str) -> Optional[dict]:
     async with async_session_maker() as session:
-        # Check profile
-        res = await session.execute(select(CustomerProfile).where(CustomerProfile.user_id == customer_id))
+        res = await session.execute(
+            select(CustomerProfile).where(CustomerProfile.user_id == customer_id)
+        )
         prof = res.scalar_one_or_none()
         if prof:
             return {
@@ -18,8 +20,6 @@ async def _get_customer_profile_db(customer_id: str) -> Optional[dict]:
                 "interests": prof.interests,
                 "created_at": prof.created_at,
             }
-
-        # Check user
         res_u = await session.execute(select(User).where(User.id == customer_id))
         user = res_u.scalar_one_or_none()
         if user:
@@ -33,16 +33,17 @@ async def _get_customer_profile_db(customer_id: str) -> Optional[dict]:
 
 
 @tool
-def get_customer_profile(customer_id: str) -> str:
-    """Look up basic profile information for a customer from the database."""
+def get_customer_profile() -> str:
+    """Look up the signed-in customer's own profile information."""
+    customer_id = get_current_customer_id()
+    if not customer_id:
+        return LOGIN_REQUIRED_MESSAGE
     try:
         data = run_async_sync(_get_customer_profile_db(customer_id))
     except Exception:
         data = None
-
     if not data:
-        return f"Customer '{customer_id}' not found."
-
+        return "No profile found for your account yet."
     lines = [f"Customer ID: {data['customer_id']}"]
     if "email" in data:
         lines.append(f"Email: {data['email']}")
@@ -55,7 +56,10 @@ def get_customer_profile(customer_id: str) -> str:
 
 
 @tool
-def get_purchase_summary(customer_id: str) -> str:
-    """Get a summary of a customer's order history."""
+def get_purchase_summary() -> str:
+    """Get a summary of the signed-in customer's order history."""
+    if not get_current_customer_id():
+        return LOGIN_REQUIRED_MESSAGE
     from .order_tools import get_order_history
-    return get_order_history.invoke({"customer_id": customer_id})
+
+    return get_order_history.invoke({})

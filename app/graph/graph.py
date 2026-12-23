@@ -3,7 +3,7 @@ from typing import Any, Dict, Literal
 from langgraph.graph import StateGraph, END
 from langgraph.checkpoint.memory import MemorySaver
 from langchain_core.messages import AIMessage, SystemMessage
-from app.agents.llm_factory import get_llm
+from app.agents.llm_factory import get_llm, get_degraded_llm
 
 from app.graph.state import AgentState
 from app.config import settings
@@ -79,25 +79,54 @@ def supervisor_node(state: AgentState) -> Dict[str, Any]:
     return {"routing_decision": result["routing_decision"]}
 
 
+def _final_message_with_total_usage(new_msgs):
+    """Keep only the final AI message in state, with token usage summed
+    across every model call the specialist made (including tool-calling
+    turns), so the API layer's budget accounting sees the full cost.
+    Intermediate tool-call messages are not kept in state: without their
+    ToolMessages they would break the next turn's provider call.
+    """
+    if not new_msgs:
+        return {}
+    final = new_msgs[-1]
+    total_in = total_out = 0
+    seen = False
+    for m in new_msgs:
+        usage = getattr(m, "usage_metadata", None) or {}
+        if usage:
+            seen = True
+            total_in += usage.get("input_tokens", 0) or 0
+            total_out += usage.get("output_tokens", 0) or 0
+    if seen:
+        final = final.model_copy(update={
+            "usage_metadata": {
+                "input_tokens": total_in,
+                "output_tokens": total_out,
+                "total_tokens": total_in + total_out,
+            }
+        })
+    return {"messages": [final]}
+
+
 def support_node(state: AgentState) -> Dict[str, Any]:
-    agent = get_support_agent()
+    agent = get_support_agent(degraded=bool(state.get("degraded_mode")))
     result = agent.invoke({"messages": state["messages"]})
     new_msgs = [m for m in result["messages"] if isinstance(m, AIMessage) and m.content]
-    return {"messages": new_msgs[-1:]} if new_msgs else {}
+    return _final_message_with_total_usage(new_msgs)
 
 
 def recommendation_node(state: AgentState) -> Dict[str, Any]:
-    agent = get_recommendation_agent()
+    agent = get_recommendation_agent(degraded=bool(state.get("degraded_mode")))
     result = agent.invoke({"messages": state["messages"]})
     new_msgs = [m for m in result["messages"] if isinstance(m, AIMessage) and m.content]
-    return {"messages": new_msgs[-1:]} if new_msgs else {}
+    return _final_message_with_total_usage(new_msgs)
 
 
 def order_node(state: AgentState) -> Dict[str, Any]:
-    agent = get_order_agent()
+    agent = get_order_agent(degraded=bool(state.get("degraded_mode")))
     result = agent.invoke({"messages": state["messages"]})
     new_msgs = [m for m in result["messages"] if isinstance(m, AIMessage) and m.content]
-    return {"messages": new_msgs[-1:]} if new_msgs else {}
+    return _final_message_with_total_usage(new_msgs)
 
 
 def human_handoff_node(state: AgentState) -> Dict[str, Any]:
@@ -119,9 +148,10 @@ def respond_node(state: AgentState) -> Dict[str, Any]:
         return {"messages": [AIMessage(content="Hello! How can I assist with your shopping today?")]}
 
     try:
-        llm = get_llm(
-            model_name=settings.support_model,
-            temperature=0.3,
+        llm = (
+            get_degraded_llm(temperature=0.3)
+            if state.get("degraded_mode")
+            else get_llm(model_name=settings.support_model, temperature=0.3)
         )
         prompt = SystemMessage(content=(
             "You are a friendly e-commerce assistant. Keep responses brief and warm. "

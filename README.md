@@ -1,4 +1,4 @@
-# 🛍️ Aisle: Production Multi-Agent E-Commerce Platform
+# 🛍️ Aisle: Multi-Agent E-Commerce Support Assistant
 
 <div align="center">
 
@@ -14,11 +14,11 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://opensource.org/licenses/MIT)
 
 <p align="center">
-  <b>A state-driven, enterprise-grade multi-agent autonomous storefront assistant and customer support engine.</b><br>
+  <b>A state-driven multi-agent storefront assistant and customer support engine (demo deployment).</b><br>
   Built with LangGraph state machines, Microsoft Presidio PII guardrails, Human-in-the-Loop manager approval workflows, and real-time SSE streaming.
 </p>
 
-### 🌐 Live Production Deployments
+### 🌐 Live Demo Deployments
 | Layer | Service | Live URL |
 | :--- | :--- | :--- |
 | **Frontend Storefront** | Next.js 14 on Vercel | [https://aisle-theta-nine.vercel.app/](https://aisle-theta-nine.vercel.app/) |
@@ -35,47 +35,47 @@
 
 Traditional e-commerce platforms force users through fragmented friction points: complex category filtering, static order lookup tables, disconnected refund forms, and unresponsive ticketing queues.
 
-**Aisle transforms static storefronts into proactive, autonomous retail assistants.** It unites discovery, cart management, order tracking, and customer service under a single unified conversational interface—engineered not as a fragile LLM wrapper, but as an **auditable, deterministic, state-driven multi-agent platform**.
+**Aisle is a conversational assistant over a seeded demo catalogue and order database.** It covers product discovery, order tracking, and customer service under one chat interface, built as a **state-driven LangGraph multi-agent system** with guardrails. Scope note: there is no cart, checkout, or payment flow yet — orders are seeded demo data, and the agents operate on them through ownership-checked tools.
 
 ```
-Customer: "Can you suggest wireless headphones under $100 and check where order ORD-1001 is?"
+Customer: "Where is my order ord_1001?"
 ┌────────────────────────────────────────────────────────────────────────┐
-│ ⚡ Fast Router (<10ms) ➔ Parallel Decomposition                         │
-│ ├── 🎧 Recommendation Agent: Scans SQLModel catalog for <$100 audio     │
-│ ├── 📦 Order Agent: Retrieves tracking & shipping carrier for ORD-1001  │
-│ └── 🛡️ Profiling Agent: Silently updates affinity: ["electronics"]     │
-│ ↳ Combined natural response + interactive UI product & tracking cards  │
+│ ⚡ Fast Router (keyword, word-boundary) ➔ single specialist per turn    │
+│ └── 📦 Order Agent: ownership-checked tool lookup for ord_1001          │
+│ ↳ Natural response + live pipeline/latency events over SSE              │
 └────────────────────────────────────────────────────────────────────────┘
 ```
+Routing picks one specialist per message (order / recommendation / support / greeting / human handoff); multi-intent messages are handled one intent at a time, not decomposed in parallel.
 
 ---
 
 ## 🌟 Core Architectural Highlights
 
-Unlike toy chatbots that rely on unstructured system prompts and ephemeral dictionaries, Aisle is built with defense-in-depth enterprise software engineering principles:
+Aisle's engineering focus is the guardrail layer around the agents: identity, approvals, PII scrubbing, and cost control.
 
 ### 1. ⚡ Sub-10ms Fast Intent Routing
 * Implemented a zero-latency regex classifier that intercepts common transactional intents (order lookups, status queries, human handoff requests) in **under 10 milliseconds**.
 * Gracefully delegates complex, ambiguous multi-step queries to **Gemini 3.8 Flash**, avoiding unnecessary LLM token latency and cost on routine calls.
 
-### 2. 🛡️ Enterprise Data Privacy & PII Scrubbing
+### 2. 🛡️ Data Privacy, PII Scrubbing & Ownership
 * Every incoming prompt is sanitized through **Microsoft Presidio Analyzer & Anonymizer** before reaching any external LLM endpoint.
 * Entities including **Email addresses, US/International phone numbers, Credit Card numbers, Social Security Numbers (SSN), and IP addresses** are automatically detected and replaced with typed surrogate tokens (e.g., `[EMAIL_ADDRESS_REDACTED]`).
-* Integrated prompt-injection and jailbreak defense layers prevent adversarial prompt-leakage attacks.
+* Integrated prompt-injection and jailbreak defense layers block known adversarial patterns.
+* Identity comes from the JWT only: tools act for the signed-in customer, other customers' orders/profiles return "not found", and admin endpoints require the admin role. Registration always creates a customer account.
 
 ### 3. 🚦 Human-in-the-Loop (HITL) Manager Approvals
-* High-risk operations (e.g., order cancellations, address changes, custom refunds) **automatically pause agent execution**.
-* Pushes an actionable transaction task to a persistent SQLModel `PendingApproval` queue.
-* Managers review and approve or reject tasks from the Next.js Admin Dashboard, after which graph execution resumes with transactional rollback protection.
+* Order cancellation is **approval-gated**: the agent's cancel tool files a `PendingApproval` request instead of cancelling, and tells the customer it is pending manager approval.
+* A manager approves or rejects in the Next.js Admin Dashboard (admin login required). Approval executes the cancellation after re-validating the order's status; rejection leaves the order untouched; responding twice returns `409`.
+* This is approval-gated execution, not graph interrupt/resume — the conversation itself does not pause.
 
 ### 4. 📊 Real-Time Server-Sent Events (SSE) & Latency Telemetry
-* Streams LangGraph state node transitions to the frontend in real time via an `/api/chat/stream` SSE channel.
+* Streams LangGraph state node transitions to the frontend in real time via a `/chat/stream` SSE channel.
 * The Next.js pipeline visualizer computes node execution duration in real time, rendering live status badges (`fast_intent (4ms)`, `order_agent (420ms)`) to provide complete transparency into multi-agent thought processes.
 
-### 5. 💰 Multi-Tier Budget Guardrails & Graceful Degradation
-* Tracks real-time token consumption across sessions and global daily quotas.
-* Enforces hard spending caps (\$10/day, \$2/session) with proactive warnings at 80% usage.
-* Supports **graceful model degradation**: dynamically swaps heavy reasoning agents down to ultra-low-cost models (`gemini-3.5-flash-lite` or `openai/gpt-oss-20b`) before falling back to static search or human escalation.
+### 5. 💰 Budget Guardrails & Graceful Degradation
+* After each chat turn, token usage reported by the models (`usage_metadata`, summed across each specialist's tool-calling turns) is recorded against session and daily budgets. Known limitation: supervisor LLM routing calls never enter graph state, so they are not counted.
+* Enforces hard spending caps (\$10/day, \$2/session, in-memory counters) with degradation at 80% usage.
+* **Graceful model degradation**: at 80% of budget, specialist agents swap to low-cost models (`gemini-3.5-flash-lite` or `openai/gpt-oss-20b`).
 
 ### 6. 🌐 Unified Ingress via Nginx Gateway (Port 80)
 * Single reverse proxy handles all client traffic under port `80`.
@@ -168,7 +168,7 @@ Aisle features a modular, reactive UI built with **Next.js 14**, **Tailwind CSS*
 
 * **Conversational Storefront ([chat-interface.tsx](file:///f:/Portfolio%20projects/Aisle(langgraph%20agent)/frontend/src/components/chat/chat-interface.tsx)):** Supports multi-turn dialogues, Markdown formatting, real-time typing indicators, and embedded interactive product and order cards.
 * **Live Agent Pipeline Visualizer ([pipeline-visualizer.tsx](file:///f:/Portfolio%20projects/Aisle(langgraph%20agent)/frontend/src/components/pipeline/pipeline-visualizer.tsx)):** Real-time animated diagram showing which agent nodes are active, tools invoked, and execution latencies in milliseconds.
-* **Human-in-the-Loop Admin Queue ([approval-queue.tsx](file:///f:/Portfolio%20projects/Aisle(langgraph%20agent)/frontend/src/components/admin/approval-queue.tsx)):** Manager interface to view pending customer cancellation requests, inspect full conversation context, and approve or decline with a single click.
+* **Human-in-the-Loop Admin Queue:** Manager interface (admin login required) to view pending customer cancellation requests and approve or decline with a single click; approval executes the cancellation.
 * **LLMOps Budget Dashboard ([budget-gauge.tsx](file:///f:/Portfolio%20projects/Aisle(langgraph%20agent)/frontend/src/components/dashboard/budget-gauge.tsx)):** Live visualization of session token usage, cumulative daily API spend, and remaining quota.
 
 ---
@@ -179,11 +179,11 @@ When evaluating this platform, it is important to understand the design rational
 
 ### 1. Hard Budget Cutoffs
 * **In this Demo:** If a user session exceeds `$2.00` in token consumption or submits excessive requests, the system halts execution and escalates to human handoff. This safeguards personal API keys from denial-of-wallet attacks.
-* **In Live Production:** A hard block creates friction and drives cart abandonment. An enterprise deployment replaces hard stops with **cart-value proportional budgets** (e.g., higher allowances for \$500+ shopping carts), customer tier-based limits (VIP vs. Anonymous), and **automatic graceful model degradation**.
+* **In a real deployment:** A hard block creates friction. A production version would use customer tier-based limits (VIP vs. Anonymous) and rely more on graceful model degradation than hard stops.
 
 ### 2. State Checkpointing
-* **In this Demo:** Employs an in-memory `MemorySaver` checkpointer for fast local testing and minimal dependency overhead.
-* **In Live Production:** Checkpointing seamlessly upgrades to `AsyncPostgresSaver` backed by PostgreSQL (`DATABASE_URL=postgresql+psycopg://...`), ensuring zero state loss across server restarts and distributed horizontal scaling.
+* **Locally / SQLite:** Employs an in-memory `MemorySaver` checkpointer.
+* **With a Postgres `DATABASE_URL`:** Checkpointing uses `AsyncPostgresSaver` so conversation state survives restarts.
 
 ---
 
@@ -218,6 +218,8 @@ docker compose up --build
 * **Storefront & Admin Dashboard:** [http://localhost](http://localhost) *(Served via Nginx Port 80)*
 * **Interactive API Documentation:** [http://localhost/docs](http://localhost/docs)
 * **OpenAPI Schema:** [http://localhost/openapi.json](http://localhost/openapi.json)
+
+**Demo logins (seeded):** customer `customer@example.com` / `password123` (owns orders `ord_1001`, `ord_1002`) · admin `admin@aisle.com` / `admin123` (approval queue, all orders/profiles). Product browsing and general chat work anonymously; order/account actions require login.
 
 ---
 
@@ -267,18 +269,19 @@ npm run dev
 
 ## 🔬 Evaluation & Testing
 
-Aisle includes an automated evaluation and testing suite covering unit behavior, database persistence, and LLMOps benchmarks:
+Aisle includes a pytest suite plus a small routing/PII evaluation script (`tests/eval_suite.py`: 5 routing cases + 1 PII redaction check — a smoke benchmark, not a comprehensive eval):
 
 ```bash
 .venv\Scripts\python.exe -m pytest tests/ -v
 ```
 
-### Test Suite Highlights (33/33 Passing):
-* **Supervisor Intent Accuracy (`test_eval_suite.py`):** Verified 100% correct routing across transactional and conversational test cases.
+### Test Suite Highlights:
+* **Supervisor Routing (`test_eval_suite.py`, `test_p0_security.py`):** The 5-case routing suite passes, plus regression cases for word-boundary matching and intent priority (e.g. "hi, where is my order ord_1001" routes to order).
 * **Presidio PII Anonymization (`test_v2_enterprise.py`):** Tests accurate masking of emails, phone numbers, and SSNs.
 * **Security & Prompt Injection (`test_v2_enterprise.py`):** Asserts adversarial injection payloads are neutralized before entering the graph.
 * **Token Budget Controller (`test_graph.py`):** Verifies cost estimation, daily limit rollover, and session rate limits.
-* **Dynamic Model Degradation (`test_model_degradation.py`):** Verifies state machine correctly shifts to low-cost fallback models at 80% budget capacity.
+* **Dynamic Model Degradation (`test_model_degradation.py`):** Verifies the guardrail flags degraded mode at 80% budget capacity; specialist agents then use the low-cost model variant.
+* **Authorization & Approvals (`test_p0_security.py`):** Unauthenticated/customer/admin access to orders, profiles, budget and approvals; approval-gated cancellation (approve executes, reject doesn't, double-respond `409`); tool ownership checks; budget usage recording.
 * **Database & Auth Lifecycle (`test_memory_persistence.py`):** Verifies SQLModel CRUD operations, password hashing, and JWT expiration.
 
 ---
@@ -309,7 +312,7 @@ Aisle/
 │   │   └── lib/              # API client and authentication hooks
 │   └── Dockerfile            # Multi-stage Next.js production build
 ├── deploy/                   # Cloud Run and container deployment manifests
-├── tests/                    # Pytest test suite & LangSmith eval runner
+├── tests/                    # Pytest suite & small routing/PII eval script
 ├── docker-compose.yml        # Multi-container orchestration (Nginx, App, DB)
 ├── nginx.conf                # Unified reverse proxy configuration
 └── README.md

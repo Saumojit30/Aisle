@@ -2,7 +2,8 @@
 
 import { motion } from "framer-motion"
 import { useQuery } from "@tanstack/react-query"
-import { fetchOrders } from "@/lib/api"
+import { fetchOrders, ApiError } from "@/lib/api"
+import Link from "next/link"
 import { OrderCard } from "@/components/orders/order-card"
 import { ShoppingCart, Filter } from "lucide-react"
 import { Card, CardContent } from "@/components/ui/card"
@@ -12,7 +13,7 @@ import { useState } from "react"
 const statusFilters = ["All", "Processing", "Shipped", "Delivered", "Cancelled"]
 
 export default function OrdersPage() {
-  const { data: orders, isLoading } = useQuery({
+  const { data: orders, isLoading, error } = useQuery({
     queryKey: ["orders"],
     queryFn: fetchOrders,
   })
@@ -55,7 +56,18 @@ export default function OrdersPage() {
       </div>
 
       {/* Order List */}
-      {isLoading ? (
+      {error instanceof ApiError && error.status === 401 ? (
+        <Card>
+          <CardContent className="py-12 text-center space-y-2">
+            <p className="text-sm text-muted-foreground">
+              Please log in to see your orders.
+            </p>
+            <Link href="/login" className="text-sm underline">
+              Go to login
+            </Link>
+          </CardContent>
+        </Card>
+      ) : isLoading ? (
         <div className="space-y-3">
           {[1, 2, 3].map((i) => (
             <Card key={i}>

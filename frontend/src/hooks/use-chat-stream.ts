@@ -5,7 +5,7 @@ import { useChatStore } from "@/stores/chat-store"
 import type { PipelineNode, Message } from "@/types"
 import type { ChatCompleteData } from "@/types"
 
-const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8080"
+import { API_BASE, getToken } from "@/lib/api"
 
 export function useChatStream() {
   const store = useChatStore()
@@ -35,13 +35,14 @@ export function useChatStream() {
 
       const sessionId = store.sessionId || `sess_${Math.random().toString(36).slice(2, 14)}`
       if (!store.sessionId) store.setSessionId(sessionId)
-      if (!store.customerId) store.setCustomerId("CUST-001")
-
       const params = new URLSearchParams({
         message: content.trim(),
         session_id: sessionId,
-        customer_id: store.customerId || "CUST-001",
       })
+      // EventSource cannot send headers; identity rides as access_token
+      // (validated server-side like the Authorization header).
+      const token = getToken()
+      if (token) params.set("access_token", token)
 
       // Close any previous connection
       esRef.current?.close()

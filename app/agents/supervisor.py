@@ -35,28 +35,41 @@ class SupervisorAgent:
                 logger.warning("Could not initialize LLM for supervisor: %s", str(e))
         self.system = SystemMessage(content=PROMPT)
 
+    @staticmethod
+    def _contains_phrase(text: str, phrases) -> bool:
+        """Word-boundary phrase match (so "hi" does not match "shipping")."""
+        return any(
+            re.search(r"\b" + re.escape(phrase) + r"\b", text) for phrase in phrases
+        )
+
     def _fast_keyword_route(self, text: str) -> str | None:
         lower = text.lower().strip()
+        contains = lambda phrases: self._contains_phrase(lower, phrases)
 
-        # Human escalation intent
-        if any(kw in lower for kw in ["human", "live agent", "real person", "manager", "representative", "talk to person"]):
+        # Priority: human > order > support/refund > recommendation > greeting,
+        # so "hi, where is my order ord_1001" routes to order, not greeting.
+        if contains(["human", "live agent", "real person", "manager",
+                     "representative", "talk to a person", "talk to person"]):
             return "human_handoff"
 
-        # Greetings & farewells
-        if any(kw in lower for kw in ["hi", "hello", "hey", "good morning", "good evening", "thanks", "thank you", "bye", "goodbye"]):
-            return "respond"
-
-        # Order & tracking intent
-        if re.search(r'\bord[_-]\w+', lower) or any(kw in lower for kw in ["order", "track", "tracking", "order status", "cancel order", "cancel my order", "shipment"]):
+        if re.search(r"\bord[_-]\w+", lower) or contains(
+            ["order", "orders", "track", "tracking", "shipment", "shipping",
+             "delivery", "cancel"]
+        ):
             return "order"
 
-        # Product recommendation intent
-        if any(kw in lower for kw in ["recommend", "buy", "product", "laptop", "headphones", "shoes", "price", "stock", "search"]):
+        if contains(["refund", "return", "returns", "broken", "complaint",
+                     "damaged", "wrong item"]):
+            return "support"
+
+        if contains(["recommend", "recommendation", "buy", "product",
+                     "products", "laptop", "headphones", "shoes", "price",
+                     "stock", "search", "catalogue", "catalog"]):
             return "recommendation"
 
-        # Support & refund intent
-        if any(kw in lower for kw in ["refund", "return", "broken", "complaint", "damaged", "wrong item"]):
-            return "support"
+        if contains(["hi", "hello", "hey", "good morning", "good evening",
+                     "thanks", "thank you", "bye", "goodbye"]):
+            return "respond"
 
         return None
 

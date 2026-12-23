@@ -156,3 +156,26 @@ def configure_budget_controller(config: BudgetConfig) -> BudgetController:
     global _budget_controller
     _budget_controller = BudgetController(config)
     return _budget_controller
+
+
+def record_usage_from_messages(budget, session_id, messages, fallback_model):
+    """Record token usage from AI messages carrying ``usage_metadata``.
+
+    Returns how many messages were recorded. Limitation: model calls whose
+    messages never enter graph state (e.g. the supervisor's LLM routing
+    fallback) are not counted here.
+    """
+    recorded = 0
+    for message in messages or []:
+        usage = getattr(message, "usage_metadata", None) or {}
+        if not usage:
+            continue
+        input_tokens = usage.get("input_tokens", usage.get("prompt_tokens", 0)) or 0
+        output_tokens = usage.get("output_tokens", usage.get("completion_tokens", 0)) or 0
+        if not input_tokens and not output_tokens:
+            continue
+        metadata = getattr(message, "response_metadata", None) or {}
+        model = metadata.get("model_name") or metadata.get("model") or fallback_model
+        budget.record_usage(session_id, model, int(input_tokens), int(output_tokens))
+        recorded += 1
+    return recorded

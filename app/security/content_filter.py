@@ -18,13 +18,37 @@ class ContentFilter:
     def __init__(self):
         self._presidio_analyzer = None
         self._presidio_anonymizer = None
-        if _PRESIDIO_AVAILABLE:
+        if _PRESIDIO_AVAILABLE and self._spacy_model_available():
             try:
                 self._presidio_analyzer = AnalyzerEngine()
                 self._presidio_anonymizer = AnonymizerEngine()
                 logger.info("Microsoft Presidio PII Engine initialized successfully.")
-            except Exception as e:
+            except (Exception, SystemExit) as e:
+                # Presidio tries to download its spaCy model on first use and
+                # raises SystemExit if that fails; fall back to regex instead
+                # of taking the whole process down.
+                self._presidio_analyzer = None
+                self._presidio_anonymizer = None
                 logger.warning("Presidio engine init warning: %s. Using regex fallback.", str(e))
+
+    @staticmethod
+    def _spacy_model_available() -> bool:
+        """Presidio needs the en_core_web_lg spaCy model; without it,
+        AnalyzerEngine() tries to download it at runtime (slow, and fatal
+        where downloads are blocked). Skip straight to the regex fallback
+        when the model is not installed."""
+        try:
+            import spacy
+
+            if spacy.util.is_package("en_core_web_lg"):
+                return True
+            logger.warning(
+                "spaCy model en_core_web_lg not installed; "
+                "Presidio disabled, using regex PII fallback."
+            )
+            return False
+        except Exception:
+            return False
 
     PII_PATTERNS = {
         "email": re.compile(r'\b[\w.+-]+@[\w.-]+\.\w+\b'),

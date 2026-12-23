@@ -2,7 +2,7 @@ from langchain_core.messages import SystemMessage
 from langgraph.prebuilt import create_react_agent
 from app.config import settings
 from app.tools.product_tools import search_catalogue, get_product_details, check_inventory
-from app.agents.llm_factory import get_llm
+from app.agents.llm_factory import get_llm, get_degraded_llm
 
 PROMPT = """You are a knowledgeable e-commerce shopping assistant.
 
@@ -21,22 +21,26 @@ When a customer asks for recommendations:
 Be enthusiastic and helpful — recommend products that genuinely fit the customer's needs."""
 
 
-def _make_agent():
+def _make_agent(degraded: bool = False):
+    # Degraded mode (budget near limit) swaps in the low-cost model.
+    model = (
+        get_degraded_llm(temperature=0.3)
+        if degraded
+        else get_llm(model_name=settings.recommendation_model, temperature=0.3)
+    )
     return create_react_agent(
-        model=get_llm(
-            model_name=settings.recommendation_model,
-            temperature=0.3,
-        ),
+        model=model,
         tools=[search_catalogue, get_product_details, check_inventory],
         state_modifier=SystemMessage(content=PROMPT),
     )
 
 
-_agent = None
+_agents = {}
 
 
-def get_agent():
-    global _agent
-    if _agent is None:
-        _agent = _make_agent()
-    return _agent
+def get_agent(degraded: bool = False):
+    """Return the cached agent, building normal/degraded variants separately."""
+    key = bool(degraded)
+    if key not in _agents:
+        _agents[key] = _make_agent(degraded=key)
+    return _agents[key]

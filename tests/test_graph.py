@@ -10,6 +10,7 @@ from app.graph.graph import guardrail_node, supervisor_node, respond_node
 from langchain_core.messages import HumanMessage, AIMessage
 from app.db.database import init_db
 from app.db.seed import seed_data
+from app.tools.context import set_tool_context
 
 
 # ---------------------------------------------------------------------------
@@ -21,6 +22,9 @@ def setup_test_db():
     """Automatically initialize and seed the database before each test."""
     asyncio.run(init_db())
     asyncio.run(seed_data())
+    # Tools act for the signed-in demo customer (identity from context,
+    # never from an LLM-supplied customer id).
+    set_tool_context("usr_cust_123", session_id="test-session")
 
 
 # ---------------------------------------------------------------------------
@@ -102,10 +106,15 @@ def test_get_order_status_not_found():
     assert "not found" in result
 
 
-def test_cancel_order_success():
-    # ord_1002 is processing (not shipped yet) so it can be cancelled successfully
+def test_cancel_order_requests_approval():
+    # ord_1002 is processing (not shipped yet). Cancellation is
+    # approval-gated: the tool files a manager-approval request and the
+    # order itself stays un-cancelled until an admin approves.
     result = order_tools.cancel_order.invoke({"order_id": "ord_1002", "reason": "Changed mind"})
-    assert "cancelled" in result or "successfully" in result
+    assert "manager approval" in result
+    assert "cancelled successfully" not in result
+    status = order_tools.get_order_status.invoke({"order_id": "ord_1002"})
+    assert "processing" in status
 
 
 def test_cancel_order_already_shipped():
@@ -138,13 +147,14 @@ def test_get_product_details():
 # ---------------------------------------------------------------------------
 
 def test_get_customer_profile():
-    result = customer_tools.get_customer_profile.invoke({"customer_id": "cust_123"})
-    assert "cust_123" in result or "Electronics" in result
+    result = customer_tools.get_customer_profile.invoke({})
+    assert "usr_cust_123" in result or "Electronics" in result
 
 
 def test_get_customer_profile_not_found():
-    result = customer_tools.get_customer_profile.invoke({"customer_id": "INVALID"})
-    assert "not found" in result
+    set_tool_context("INVALID", session_id="test-session")
+    result = customer_tools.get_customer_profile.invoke({})
+    assert "No profile found" in result
 
 
 # ---------------------------------------------------------------------------

@@ -62,7 +62,7 @@ INITIAL_PRODUCTS = [
 INITIAL_ORDERS = [
     {
         "id": "ord_1001",
-        "customer_id": "cust_123",
+        "customer_id": "usr_cust_123",
         "status": "shipped",
         "items": [
             {"product_id": "prod_001", "name": "Wireless Noise-Cancelling Headphones", "quantity": 1, "price": 299.99}
@@ -72,7 +72,7 @@ INITIAL_ORDERS = [
     },
     {
         "id": "ord_1002",
-        "customer_id": "cust_123",
+        "customer_id": "usr_cust_123",
         "status": "processing",
         "items": [
             {"product_id": "prod_003", "name": "Organic Green Tea Blend", "quantity": 2, "price": 18.00}
@@ -128,7 +128,7 @@ async def seed_data():
             session.add(cust_user)
             session.add(
                 CustomerProfile(
-                    user_id="cust_123",
+                    user_id="usr_cust_123",
                     preferences={"category": "Electronics", "brand": "Audio"},
                     interests=["headphones", "sound quality"],
                     interaction_count=3,

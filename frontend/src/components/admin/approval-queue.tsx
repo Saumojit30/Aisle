@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Check, X, ShieldAlert, RefreshCw } from "lucide-react";
+import Link from "next/link";
+import { fetchApprovals as fetchApprovalsApi, respondToApproval, ApiError } from "@/lib/api";
 
 interface PendingApproval {
   id: string;
@@ -9,7 +11,7 @@ interface PendingApproval {
   session_id: string;
   customer_id: string;
   action_type: string;
-  payload: Record<string, any>;
+  payload: Record<string, unknown>;
   status: string;
   created_at: string;
 }
@@ -18,17 +20,20 @@ export function ApprovalQueue() {
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [submittingId, setSubmittingId] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const fetchApprovals = async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/approvals");
-      if (res.ok) {
-        const data = await res.json();
-        setApprovals(data);
-      }
+      const data = await fetchApprovalsApi();
+      setApprovals(data);
+      setAuthError(null);
     } catch (e) {
-      console.error("Failed to fetch pending approvals", e);
+      if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+        setAuthError("Log in as an admin to view the approval queue.");
+      } else {
+        console.error("Failed to fetch pending approvals", e);
+      }
     } finally {
       setLoading(false);
     }
@@ -43,14 +48,8 @@ export function ApprovalQueue() {
   const handleRespond = async (id: string, action: "approved" | "rejected") => {
     setSubmittingId(id);
     try {
-      const res = await fetch(`/api/admin/approvals/${id}/respond`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ action }),
-      });
-      if (res.ok) {
-        setApprovals((prev) => prev.filter((a) => a.id !== id));
-      }
+      await respondToApproval(id, action);
+      setApprovals((prev) => prev.filter((a) => a.id !== id));
     } catch (e) {
       console.error("Failed to respond to approval", e);
     } finally {
@@ -74,7 +73,14 @@ export function ApprovalQueue() {
         </button>
       </div>
 
-      {loading && approvals.length === 0 ? (
+      {authError ? (
+        <div className="py-6 text-center text-slate-400 text-sm">
+          {authError}{" "}
+          <Link href="/login" className="text-amber-300 underline">
+            Go to login
+          </Link>
+        </div>
+      ) : loading && approvals.length === 0 ? (
         <div className="py-6 text-center text-slate-400 text-sm">Loading pending requests...</div>
       ) : approvals.length === 0 ? (
         <div className="py-6 text-center text-slate-400 text-sm">
